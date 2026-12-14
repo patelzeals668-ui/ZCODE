@@ -1,0 +1,8 @@
+.venv/
+.env
+*.env
+cloud-keys.env
+__pycache__/
+*.pyc
+projects.local.json
+tasks.local.json
