@@ -11,6 +11,8 @@ import threading
 import urllib.error
 import urllib.request
 
+import zcode_edit
+
 MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 API = "https://integrate.api.nvidia.com/v1/chat/completions"
 ALIASES = {
@@ -34,6 +36,12 @@ def route(command: str):
     text = " ".join(command.lower().strip().strip("!?।.").split())
     if text in ALIASES:
         return ("open", ALIASES[text])
+    if text in {"open project", "choose project", "प्रोजेक्ट खोलो"}:
+        return ("choose", None)
+    if text in {"open file", "open video", "फाइल खोलो", "वीडियो खोलो"}:
+        return ("file", None)
+    if text in {"edit code", "change code", "कोड बदलो"}:
+        return ("edit", None)
     if text in {"today", "today's tasks", "आज का काम", "आज के काम", "आज के काम बताओ"}:
         return ("brief", None)
     return ("chat", None)
@@ -62,29 +70,37 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def ask_nvidia(prompt: str, *, opener=None) -> str:
+def request_nvidia(messages: list[dict], *, max_tokens: int = 450, opener=None) -> str:
     key = api_key()
     if not key.startswith("nvapi-"):
-        return "No NVIDIA key is configured. Run Set-NvidiaKey.ps1."
-    safe = SECRET.sub("[redacted]", prompt.replace(key, "[redacted]"))[:4000]
-    body = json.dumps({"model": MODEL, "max_tokens": 450, "messages": [
-        {"role": "system", "content": "You are a brief bilingual desktop assistant. Answer in the user's language. You have no computer tools and have not executed any action. Never claim to have run a command, edited code, or pushed to GitHub."},
-        {"role": "user", "content": safe},
-    ]}).encode("utf-8")
+        raise ValueError("No NVIDIA key is configured. Run Set-NvidiaKey.ps1.")
+    body = json.dumps({"model": MODEL, "max_tokens": max_tokens, "messages": messages}).replace(key, "[redacted]").encode("utf-8")
     req = urllib.request.Request(API, data=body, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     try:
         client = opener or urllib.request.build_opener(NoRedirect())
-        with client.open(req, timeout=35) as res:
+        with client.open(req, timeout=65 if max_tokens > 450 else 35) as res:
             value = json.load(res)["choices"][0]["message"]["content"]
-        return value.strip() if isinstance(value, str) and value.strip() else "The model returned no displayable text."
     except urllib.error.HTTPError as exc:
         if exc.code in {401, 403}:
-            return "NVIDIA rejected the key or model access. Check the account and selected model."
+            raise ValueError("NVIDIA rejected the key or model access.") from None
         if exc.code == 429:
-            return "NVIDIA's rate limit was reached. Wait and try again."
-        return f"NVIDIA returned HTTP {exc.code}."
+            raise ValueError("NVIDIA's rate limit was reached. Wait and try again.") from None
+        raise ValueError(f"NVIDIA returned HTTP {exc.code}.") from None
     except (OSError, ValueError, KeyError, TypeError, IndexError):
-        return "Could not read a reply from NVIDIA. Check the network and try again."
+        raise ValueError("Could not read a reply from NVIDIA. Check the network and try again.") from None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("The model returned no displayable text.")
+    return value.strip()
+
+
+def ask_nvidia(prompt: str, *, opener=None) -> str:
+    try:
+        return request_nvidia([
+            {"role": "system", "content": "You are a brief bilingual desktop assistant. Answer in the user's language. You have no computer tools and have not executed any action."},
+            {"role": "user", "content": SECRET.sub("[redacted]", prompt)[:4000]},
+        ], opener=opener)
+    except ValueError as exc:
+        return str(exc)
 
 
 def find_code() -> Path:
@@ -124,6 +140,25 @@ def open_project(project_id: str) -> str:
     return f"Opened {project_id} in VS Code. No source files or Git refs changed."
 
 
+def open_selected_folder(path: Path):
+    path = path.resolve(strict=True)
+    if not path.is_dir():
+        raise ValueError("Select an existing folder.")
+    subprocess.Popen([str(find_code()), "--new-window", str(path)], shell=False)
+
+
+def open_selected_file(path: Path):
+    path = path.resolve(strict=True)
+    safe = {".mp4", ".mkv", ".mov", ".webm", ".avi", ".mp3", ".wav", ".flac",
+            ".jpg", ".jpeg", ".png", ".webp", ".pdf", ".txt", ".md"}
+    if not path.is_file() or path.suffix.lower() not in safe:
+        raise ValueError("Choose a normal video, audio, image, PDF or text file. Programs and shortcuts cannot be opened.")
+    if os.name != "nt":
+        raise ValueError("Opening files in the default player requires Windows.")
+    os.startfile(str(path))
+
+
+
 def say(text: str):
     if os.name != "nt":
         return
@@ -153,11 +188,11 @@ def transcribe() -> str:
 def main():
     import queue
     import tkinter as tk
-    from tkinter import messagebox, ttk
+    from tkinter import filedialog, messagebox, simpledialog, ttk
 
     root = tk.Tk()
     root.title("ZCODE")
-    root.geometry("690x430")
+    root.geometry("760x500")
     result_queue = queue.SimpleQueue()
     history = tk.Text(root, state="disabled", wrap="word", height=15)
     history.pack(fill="both", expand=True, padx=14, pady=12)
@@ -167,6 +202,7 @@ def main():
     controls.pack(fill="x")
     speak = tk.BooleanVar(value=True)
     busy = False
+    project = None
 
     def display(text, voice=True):
         history.configure(state="normal")
@@ -176,10 +212,103 @@ def main():
         if voice and speak.get():
             threading.Thread(target=say, args=(text,), daemon=True).start()
 
+    def choose_project():
+        nonlocal project
+        if busy:
+            return
+        selected = filedialog.askdirectory(parent=root, title="Choose a folder to open in VS Code")
+        if selected:
+            try:
+                project = Path(selected).resolve(strict=True)
+                open_selected_folder(project)
+                display(f"Opened {project.name} in VS Code.")
+            except (OSError, ValueError) as exc:
+                display(str(exc), False)
+
+    def choose_file():
+        if busy:
+            return
+        selected = filedialog.askopenfilename(parent=root, title="Choose a document or media file")
+        if selected:
+            try:
+                open_selected_file(Path(selected))
+                display("Opened the selected file in its default Windows app.", False)
+            except (OSError, ValueError) as exc:
+                display(str(exc), False)
+
+    def preview(root_path, changes):
+        dialog = tk.Toplevel(root)
+        dialog.title("Review code changes — not applied")
+        dialog.geometry("880x580")
+        dialog.transient(root)
+        dialog.grab_set()
+        text = tk.Text(dialog, wrap="none", font=("Consolas", 10))
+        scrollbar = ttk.Scrollbar(dialog, orient="vertical", command=text.yview)
+        hscroll = ttk.Scrollbar(dialog, orient="horizontal", command=text.xview)
+        text.configure(yscrollcommand=scrollbar.set, xscrollcommand=hscroll.set)
+        frame = ttk.Frame(dialog, padding=8)
+        frame.pack(side="bottom", fill="x")
+        hscroll.pack(side="bottom", fill="x")
+        scrollbar.pack(side="right", fill="y")
+        text.pack(fill="both", expand=True, padx=(8, 0), pady=8)
+        text.insert("1.0", zcode_edit.diff(changes))
+        text.configure(state="disabled")
+
+        def approve():
+            button.configure(state="disabled")
+            try:
+                zcode_edit.apply_changes(root_path, changes)
+                display(f"Applied {len(changes)} reviewed file change(s). No commands, commits or pushes were run.")
+            except (ValueError, OSError) as exc:
+                display(str(exc), False)
+            finally:
+                dialog.destroy()
+
+        button = ttk.Button(frame, text="Apply reviewed changes", command=approve)
+        button.pack(side="right")
+        ttk.Button(frame, text="Discard proposal", command=dialog.destroy).pack(side="right")
+
+    def edit_code():
+        nonlocal busy, project
+        if busy:
+            return
+        if project is None:
+            name = filedialog.askdirectory(parent=root, title="Choose the project folder")
+            if not name:
+                return
+            project = Path(name).resolve()
+        selected = filedialog.askopenfilenames(parent=root, initialdir=project, title="Select 1–4 UTF-8 source files")
+        if not selected:
+            return
+        instruction = simpledialog.askstring("Describe the change", "What should ZCODE change in the selected files?", parent=root)
+        if not instruction or not instruction.strip():
+            return
+        if not messagebox.askyesno("Send selected code to NVIDIA?", "Only the selected files and your instruction will be sent. Review them for private information. Continue?", parent=root):
+            return
+        try:
+            scope = project
+            files = zcode_edit.snapshots(scope, [Path(x) for x in selected])
+            messages = zcode_edit.model_messages(instruction.strip(), files)
+        except (ValueError, OSError) as exc:
+            display(str(exc), False)
+            return
+        busy = True
+        display("Preparing a code proposal. No files have changed.", False)
+
+        def work():
+            try:
+                reply = request_nvidia(messages, max_tokens=2400)
+                result_queue.put(("preview", (scope, zcode_edit.parse_proposal(reply, files))))
+            except (ValueError, OSError) as exc:
+                result_queue.put(("reply", str(exc)))
+
+        threading.Thread(target=work, daemon=True).start()
+
     def submit(command=None):
         nonlocal busy
         if busy:
             return
+        nonlocal project
         prompt = (entry.get() if command is None else command).strip()
         if not prompt:
             return
@@ -190,10 +319,17 @@ def main():
                 display(briefing())
             except (ValueError, OSError):
                 display("Check the format of your local tasks.json.", False)
+        elif action == "choose":
+            choose_project()
+        elif action == "file":
+            choose_file()
+        elif action == "edit":
+            edit_code()
         elif action == "open":
             if messagebox.askyesno("Open VS Code?", f"Open {target} in a new VS Code window?"):
                 try:
                     display(open_project(target))
+                    project = Path(read_json("projects.json", {})[target]).resolve(strict=True)
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     display(str(exc), False)
         else:
@@ -221,6 +357,8 @@ def main():
             busy = False
             if kind == "transcript" and text:
                 submit(text)
+            elif kind == "preview":
+                preview(*text)
             elif kind == "transcript":
                 display("No speech recognized. Try again or type.", False)
             else:
@@ -232,6 +370,11 @@ def main():
     ttk.Button(controls, text="IRS", command=lambda: submit("open irs")).pack(side="left")
     ttk.Button(controls, text="zAutomation", command=lambda: submit("open zautomation")).pack(side="left")
     ttk.Checkbutton(controls, text="Speak replies", variable=speak).pack(side="right")
+    tools = ttk.Frame(root, padding=(12, 0, 12, 12))
+    tools.pack(fill="x")
+    ttk.Button(tools, text="Open project…", command=choose_project).pack(side="left")
+    ttk.Button(tools, text="Open file / video…", command=choose_file).pack(side="left", padx=6)
+    ttk.Button(tools, text="Edit code…", command=edit_code).pack(side="left")
     entry.bind("<Return>", lambda _: submit())
     try:
         display(briefing())

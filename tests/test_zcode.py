@@ -4,10 +4,12 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
 MODULE = Path(__file__).resolve().parents[1] / "starter" / "zcode_desktop.py"
+sys.path.insert(0, str(MODULE.parent))
 SPEC = importlib.util.spec_from_file_location("zcode_desktop", MODULE)
 z = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(z)
@@ -56,6 +58,21 @@ class StarterTests(unittest.TestCase):
 
     def test_missing_key_never_attempts_network(self):
         self.assertIn("No NVIDIA key", z.ask_nvidia("hello", opener=object()))
+
+    def test_any_user_selected_folder_opens_without_shell(self):
+        folder = Path(self.tmp.name).resolve()
+        code = folder / "VSCode" / "Code.exe"
+        with patch.object(z, "find_code", return_value=code), patch.object(z.subprocess, "Popen") as process:
+            z.open_selected_folder(folder)
+        process.assert_called_once_with([str(code), "--new-window", str(folder)], shell=False)
+
+    def test_executables_and_shortcuts_cannot_be_launched_as_media(self):
+        exe = Path(self.tmp.name) / "movie.mp4.exe"
+        exe.touch()
+        with self.assertRaises(ValueError):
+            z.open_selected_file(exe)
+        with self.assertRaises(ValueError):
+            z.open_selected_folder(exe)
 
     def test_unauthorized_project_cannot_launch(self):
         with self.assertRaises(ValueError):

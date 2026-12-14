@@ -13,14 +13,18 @@ $actual = git -C OpenUltron rev-parse HEAD
 Assert-Exit 'OpenUltron revision check'
 if ($actual -ne $expected) { throw "OpenUltron is not at the expected revision. No overlay was installed." }
 
-$overlay = Join-Path $PSScriptRoot 'OpenUltron\src\ultron\zcode_desktop.py'
-if ((Test-Path -LiteralPath $overlay) -and ((Get-FileHash -LiteralPath $overlay).Hash -ne (Get-FileHash -LiteralPath 'starter\zcode_desktop.py').Hash)) {
-    $tracked = git -C OpenUltron ls-files -- 'src/ultron/zcode_desktop.py'
-    if ($tracked) { throw 'The upstream checkout owns the overlay path. Stop and review the pinned revision.' }
-    $backup = "$overlay.backup-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-    Copy-Item -LiteralPath $overlay -Destination $backup
+foreach ($name in @('zcode_desktop.py', 'zcode_edit.py')) {
+    $source = Join-Path $PSScriptRoot "starter\$name"
+    $overlay = Join-Path $PSScriptRoot "OpenUltron\src\ultron\$name"
+    $tracked = git -C OpenUltron ls-files -- "src/ultron/$name"
+    Assert-Exit 'OpenUltron overlay check'
+    if ($tracked) { throw "The upstream checkout owns the overlay path $name. Stop and review the pinned revision." }
+    if ((Test-Path -LiteralPath $overlay) -and ((Get-FileHash -LiteralPath $overlay).Hash -ne (Get-FileHash -LiteralPath $source).Hash)) {
+        $backup = "$overlay.backup-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+        Copy-Item -LiteralPath $overlay -Destination $backup
+    }
+    Copy-Item -LiteralPath $source -Destination $overlay -Force
 }
-Copy-Item -LiteralPath 'starter\zcode_desktop.py' -Destination $overlay -Force
 
 if (-not (Test-Path -LiteralPath '.venv\Scripts\python.exe')) {
     if (Get-Command py -ErrorAction SilentlyContinue) { py -3 -m venv .venv }

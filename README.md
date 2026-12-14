@@ -1,6 +1,6 @@
 # ZCODE for Windows
 
-A small talking companion for local development. The first release greets you, reads a local task list, answers with NVIDIA Nemotron, and opens approved Git projects in VS Code. It does **not** run arbitrary commands, edit source automatically, push or merge, connect to email, or listen to the microphone in the background. GitHub hosts the source; the app runs on your PC. Use the opened VS Code workspace and your existing Cline setup for coding.
+A small talking companion for local development. The first release greets you, reads a local task list, answers with NVIDIA Nemotron, opens a folder you choose in VS Code, opens local media/documents with Windows, and proposes and applies reviewed code edits without Cline. It does **not** run arbitrary commands, apply changes without review, push or merge, connect to email, or listen to the microphone in the background. GitHub hosts the source; the app runs on your PC.
 
 ## 1. Clone and set up
 
@@ -23,10 +23,17 @@ The setup initializes the pinned [OpenUltron](https://github.com/codeWithNitish0
 Double-click **Start ZCODE.cmd**. Or from PowerShell:
 
 ```powershell
-.\'Start ZCODE.cmd'
+& '.\Start ZCODE.cmd'
 ```
 
-Try **Today** in the input to hear the local briefing, then say or type **Open IRS** or **Open zAutomation**. You will be asked before a new VS Code window opens. Only those two configured Git roots are supported. Opening a project does not run builds or edit files. For replies without a microphone, type a question and press **Send**.
+Try **Today** to hear the local briefing. **Open IRS** and **Open zAutomation** remain optional shortcuts, not a project limit. Use **Open project…** (or say **Open project**) to choose any folder and open it in VS Code. Use **Open file / video…** (or say **Open video**) to pick a supported local media file, PDF, or text document. Programs, script files and shortcuts are not launched by the file picker.
+
+### Edit source without Cline
+
+1. Open **Edit code…** or say **Edit code**. Select a project folder, then one to four existing UTF-8 source files (40 KB total).
+2. Enter the change you want. After approval, ZCODE sends only those files and your instruction to NVIDIA. Review the files for confidential content first. Obvious secret files and credential strings are rejected, but this is not a substitute for checking what you share with a hosted provider.
+3. Review the proposed **before/after diff**. Choose **Apply reviewed changes** or **Discard proposal**. If a source file changed while you were reviewing, the proposal is rejected instead of overwriting it.
+4. Run your test/build in VS Code, then review Source Control. ZCODE does not execute model commands, delete files, commit, or push. There is no Cline dependency.
 
 - Edit `%LOCALAPPDATA%\ZCODE\projects.json` if your checkout paths differ.
 - Edit `%LOCALAPPDATA%\ZCODE\tasks.json` to add real upcoming work. For example: `[{"title":"Check the latest PDF layout","state":"ready"}]`. Tasks marked ready appear in the greeting. Nothing is inferred from email or source trees.
