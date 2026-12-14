@@ -94,3 +94,19 @@ separately configured OpenClaw client):
 with `Content-Type: application/json` and `X-ZCODE-Bridge: 1`. It reports missing
 fields and a preview; there is no write endpoint. Do not expose this bridge
 outside localhost or send real HR details through a cloud agent.
+
+### Give the new employee portal access
+
+In **Frappe HR…**, optionally tick **Give employee portal access** and type
+their work email. The review shows the exact email and site before any write
+and warns that Frappe may send a welcome email. ZCODE calls ERPNext's native
+Create User action after creating the Employee and reads back the linked User ID.
+It does not create a password, select admin roles, or change an existing User.
+The dedicated API user must have the Frappe permissions required for both
+operations. Test with the permissions and email configuration of your own
+Frappe site; do not grant System Manager just to clear a permission error.
+
+If the Employee is saved but login linking is not confirmed, check its
+**User ID** in Frappe using the displayed Employee ID. Do not create a second
+Employee. The employee accesses **/hrms** with their work email after setting
+their password through Frappe. ZCODE does not verify email delivery.

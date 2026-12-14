@@ -6,7 +6,7 @@ import unittest
 import urllib.error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "starter"))
-from zcode_hr import FrappeClient, FrappeProblem, preview, site_origin
+from zcode_hr import FrappeClient, FrappeProblem, PORTAL_METHOD, preview, site_origin
 from zcode_hr_ui import is_hr_request
 
 DRAFT = {"first_name": "Test", "company": "Example", "gender": "Female",
@@ -57,6 +57,51 @@ class HRTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.create_employee({})
         self.assertEqual(fake.calls, [])
+    def test_portal_is_opt_in_and_records_link_after_native_call(self):
+        class Client(FrappeClient):
+            def _call(self, path, method="GET", payload=None):
+                calls.append((path, method, payload))
+                if path.endswith("get_logged_user"):
+                    return {"message": "hr@example.test"}
+                if path == "/api/resource/Employee":
+                    return {"data": {"name": "HR-EMP-1"}}
+                if path == PORTAL_METHOD:
+                    return {"message": payload["email"]}
+                return {"data": {"name": "HR-EMP-1", "user_id": link}}
+        calls, link = [], "new.employee@example.test"
+        client = Client("http://localhost:8000", "testkey1", "testsecret1")
+        self.assertIn("not requested", client.onboard(DRAFT)[1])
+        self.assertEqual(len(calls), 2)
+        calls.clear()
+        self.assertIn("linked", client.onboard(DRAFT, link)[1])
+        self.assertEqual(calls[1][2]["create_user_permission"], 1)
+        self.assertEqual(calls[2], (PORTAL_METHOD, "POST", {"employee": "HR-EMP-1", "email": link}))
+        self.assertEqual(calls[3][1], "GET")
+        calls.clear()
+        with self.assertRaises(ValueError):
+            client.onboard(DRAFT, "wrong-address")
+        self.assertEqual(calls, [])
+        self.assertIn("could not be verified", client.onboard(DRAFT, "other@example.test")[1])
+        self.assertEqual(sum(method == "POST" for _, method, _ in calls), 2)
+
+    def test_failed_portal_save_keeps_employee_id_and_does_not_repeat_post(self):
+        class Client(FrappeClient):
+            def _call(self, path, method="GET", payload=None):
+                calls.append((path, method))
+                if path.endswith("get_logged_user"):
+                    return {"message": "hr@example.test"}
+                if path == "/api/resource/Employee":
+                    return {"data": {"name": "HR-EMP-1"}}
+                if path == PORTAL_METHOD:
+                    raise FrappeProblem("Denied")
+                return {"data": {"name": "HR-EMP-1", "user_id": None}}
+        calls = []
+        client = Client("http://localhost:8000", "testkey1", "testsecret1")
+        emp, message = client.onboard(DRAFT, "new.employee@example.test")
+        self.assertEqual(emp, "HR-EMP-1")
+        self.assertIn("not confirmed", message)
+        self.assertEqual(calls.count((PORTAL_METHOD, "POST")), 1)
+
     def test_optional_bridge(self):
         try:
             from fastapi.testclient import TestClient

@@ -22,6 +22,8 @@ FIELDS = {
     "designation": "Designation",
 }
 REQUIRED = ("first_name", "company", "gender", "date_of_birth", "date_of_joining")
+PORTAL_METHOD = "/api/method/erpnext.setup.doctype.employee.employee.create_user"
+WORK_EMAIL = re.compile(r"[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+")
 TOKEN = re.compile(r"^[A-Za-z0-9_-]{8,120}$")
 
 
@@ -83,6 +85,13 @@ class FrappeProblem(Exception):
     """An error that is safe to display without showing a token or employee record."""
 
 
+def portal_email(value: str) -> str:
+    email = value.strip() if isinstance(value, str) else ""
+    if len(email) > 140 or not WORK_EMAIL.fullmatch(email):
+        raise ValueError("Enter one valid work email for employee portal access.")
+    return email
+
+
 class FrappeClient:
     def __init__(self, site: str, key: str, secret: str, *, opener=None):
         self.site = site_origin(site)
@@ -132,17 +141,46 @@ class FrappeClient:
             raise FrappeProblem("Use a dedicated limited Frappe API account, not Guest or Administrator.")
         return who
 
-    def create_employee(self, fields: dict) -> str:
+    def create_employee(self, fields: dict, *, access_email: str | None = None) -> str:
         result = preview(fields)
         if not result["ready"]:
             raise ValueError("Complete all missing fields before approval.")
+        payload = result["payload"]
+        if access_email is not None:
+            payload = {**payload, "company_email": portal_email(access_email), "create_user_permission": 1}
         self.identity()
-        response = self._call("/api/resource/Employee", "POST", result["payload"])
+        response = self._call("/api/resource/Employee", "POST", payload)
         data = response.get("data") if isinstance(response, dict) else None
         name = data.get("name") if isinstance(data, dict) else None
         if not isinstance(name, str) or not name or len(name) > 180 or any(ord(ch) < 32 for ch in name):
             raise FrappeProblem("Frappe did not return an Employee ID. Check existing Employees before trying again.")
         return name
+
+
+    def onboard(self, fields: dict, access_email: str | None = None) -> tuple[str, str]:
+        """Create once. Only use Frappe's native create-and-link workflow."""
+        email = portal_email(access_email) if access_email is not None else None
+        employee_id = self.create_employee(fields, access_email=email)
+        if email is None:
+            return employee_id, "Portal access was not requested."
+        try:
+            reply = self._call(PORTAL_METHOD, "POST", {"employee": employee_id, "email": email})
+        except FrappeProblem:
+            reply = None
+        # Read back even after a network error: the server may already have saved.
+        try:
+            path = "/api/resource/Employee/" + urllib.parse.quote(employee_id, safe="")
+            loaded = self._call(path)
+            doc = loaded.get("data") if isinstance(loaded, dict) else None
+            linked = doc.get("user_id") if isinstance(doc, dict) and doc.get("name") == employee_id else None
+            if isinstance(linked, str) and linked.casefold() == email.casefold():
+                return employee_id, "Portal user linked. Password setup/email delivery not verified."
+        except FrappeProblem:
+            pass
+        # The original Employee is saved; never retry either POST automatically.
+        if isinstance(reply, dict) and reply.get("message"):
+            return employee_id, "Frappe replied to Create User, but the link could not be verified. Check User ID in Frappe."
+        return employee_id, "Portal access not confirmed. Check this Employee's User ID in Frappe before retrying."
 
 
 def config_path() -> Path:

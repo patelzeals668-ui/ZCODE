@@ -5,7 +5,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from zcode_hr import FIELDS, REQUIRED, FrappeClient, FrappeProblem, config_path, preview
+from zcode_hr import FIELDS, REQUIRED, FrappeClient, FrappeProblem, config_path, portal_email, preview
 
 
 def is_hr_request(text):
@@ -20,6 +20,8 @@ def show_hr(root, transcribe, speak):
     box.grid(sticky="nsew")
     states = {key: tk.StringVar(window) for key in FIELDS}
     status = tk.StringVar(window, "Enter or dictate each field. Nothing is saved until you confirm.")
+    grant_access = tk.BooleanVar(window, False)
+    work_email = tk.StringVar(window)
     buttons = []
     jobs = queue.Queue()
     locked = False
@@ -82,18 +84,23 @@ def show_hr(root, transcribe, speak):
             if not result["ready"]:
                 set_status("Still needed: " + ", ".join(result["missing"]), True)
                 return
+            email = portal_email(work_email.get()) if grant_access.get() else None
             client = FrappeClient.from_local_file(config_path())
         except (OSError, ValueError) as exc:
             set_status(str(exc) if isinstance(exc, ValueError) else "Could not read local Frappe configuration.")
             return
         details = "\n".join(f"{FIELDS.get(key, key.title())}: {val}" for key, val in result["payload"].items())
-        if not messagebox.askyesno("Save one Employee in Frappe?", f"Target: {client.site}\n\n{details}\n\nMake this actual change?", parent=window, default="no"):
+        if email:
+            details += f"\n\nCreate and link an Employee portal user: {email}\nFrappe may send a welcome email."
+        else:
+            details += "\n\nEmployee portal access: not requested."
+        if not messagebox.askyesno("Approve Frappe onboarding?", f"Target: {client.site}\n\n{details}\n\nMake this actual change?", parent=window, default="no"):
             set_status("Cancelled. Nothing was saved.")
             return
         locked = True
         set_status("Sending the approved record to Frappe…")
-        background(lambda: client.create_employee(fields),
-                   lambda employee_id: set_status(f"Saved in Frappe. Employee ID: {employee_id}"),
+        background(lambda: client.onboard(fields, email),
+                   lambda result: set_status(f"Employee saved: {result[0]}. {result[1]}" + (f" Portal: {client.site}/hrms" if email else "")),
                    "Save was not confirmed. Check Employees in Frappe before trying again.")
 
     for row, (key, label) in enumerate(FIELDS.items()):
@@ -102,6 +109,10 @@ def show_hr(root, transcribe, speak):
         button = ttk.Button(box, text="Dictate", command=lambda k=key: dictate(k))
         button.grid(row=row, column=2, padx=(6, 0))
         buttons.append(button)
+    row = len(FIELDS)
+    ttk.Checkbutton(box, text="Give employee portal access", variable=grant_access).grid(row=row, columnspan=3, sticky="w", pady=(10, 2))
+    ttk.Label(box, text="Work email (for login)").grid(row=row+1, column=0, sticky="w")
+    ttk.Entry(box, textvariable=work_email, width=26).grid(row=row+1, column=1, columnspan=2, sticky="ew")
     def next_field():
         missing = next_missing()
         if missing:
@@ -110,9 +121,9 @@ def show_hr(root, transcribe, speak):
             set_status("Required fields filled. Review the draft.", True)
     for col, (title, action) in enumerate((("Dictate next required", next_field), ("Review & save…", review))):
         button = ttk.Button(box, text=title, command=action)
-        button.grid(row=len(FIELDS), column=col, sticky="w", pady=(12, 3))
+        button.grid(row=len(FIELDS)+2, column=col, sticky="w", pady=(12, 3))
         buttons.append(button)
-    ttk.Label(box, textvariable=status, wraplength=475).grid(row=len(FIELDS)+1, columnspan=3, sticky="w")
+    ttk.Label(box, textvariable=status, wraplength=475).grid(row=len(FIELDS)+3, columnspan=3, sticky="w")
     window.after(120, poll)
     set_status("Let's add an employee. First, enter or dictate the first name.", True)
 
