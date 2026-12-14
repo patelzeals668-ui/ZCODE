@@ -13,6 +13,7 @@ import urllib.request
 
 import zcode_edit
 import zcode_gestures
+import zcode_hr_ui
 
 MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 API = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -319,6 +320,9 @@ def main():
         except (ValueError, OSError) as exc:
             display(str(exc), False)
 
+    def open_hr():
+        zcode_hr_ui.show_hr(root, transcribe, lambda text: threading.Thread(target=say, args=(text,), daemon=True).start() if speak.get() else None)
+
     def submit(command=None):
         nonlocal busy
         if busy:
@@ -328,6 +332,9 @@ def main():
         if not prompt:
             return
         entry.delete(0, "end")
+        if zcode_hr_ui.is_hr_request(prompt):
+            open_hr()
+            return
         action, target = route(prompt)
         if action == "brief":
             try:
@@ -393,6 +400,7 @@ def main():
     ttk.Button(tools, text="Open file / video…", command=choose_file).pack(side="left", padx=6)
     ttk.Button(tools, text="Edit code…", command=edit_code).pack(side="left")
     ttk.Button(tools, text="Hand Control…", command=hand_control).pack(side="left", padx=6)
+    ttk.Button(tools, text="Frappe HR…", command=open_hr).pack(side="left")
     entry.bind("<Return>", lambda _: submit())
     try:
         display(briefing())
