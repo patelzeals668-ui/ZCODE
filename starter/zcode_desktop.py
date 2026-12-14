@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 
 import zcode_edit
+import zcode_gestures
 
 MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 API = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -40,6 +41,8 @@ def route(command: str):
         return ("choose", None)
     if text in {"open file", "open video", "फाइल खोलो", "वीडियो खोलो"}:
         return ("file", None)
+    if text in {"hand control", "open hand control", "हैंड कंट्रोल"}:
+        return ("gestures", None)
     if text in {"edit code", "change code", "कोड बदलो"}:
         return ("edit", None)
     if text in {"today", "today's tasks", "आज का काम", "आज के काम", "आज के काम बताओ"}:
@@ -304,6 +307,18 @@ def main():
 
         threading.Thread(target=work, daemon=True).start()
 
+    def hand_control():
+        if busy:
+            return
+        if not messagebox.askyesno("Open Hand Control?", "This opens the offline Hand Gesture Control app. Its camera starts only after you press Start. Continue?", parent=root):
+            return
+        try:
+            install_root = Path(__file__).resolve().parents[3]
+            zcode_gestures.launch(install_root)
+            display("Hand Control opened. Click Start in its window; first run begins in Practice mode. Use Stop in that window to turn off the camera.", False)
+        except (ValueError, OSError) as exc:
+            display(str(exc), False)
+
     def submit(command=None):
         nonlocal busy
         if busy:
@@ -325,6 +340,8 @@ def main():
             choose_file()
         elif action == "edit":
             edit_code()
+        elif action == "gestures":
+            hand_control()
         elif action == "open":
             if messagebox.askyesno("Open VS Code?", f"Open {target} in a new VS Code window?"):
                 try:
@@ -375,6 +392,7 @@ def main():
     ttk.Button(tools, text="Open project…", command=choose_project).pack(side="left")
     ttk.Button(tools, text="Open file / video…", command=choose_file).pack(side="left", padx=6)
     ttk.Button(tools, text="Edit code…", command=edit_code).pack(side="left")
+    ttk.Button(tools, text="Hand Control…", command=hand_control).pack(side="left", padx=6)
     entry.bind("<Return>", lambda _: submit())
     try:
         display(briefing())

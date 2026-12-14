@@ -6,3 +6,4 @@ __pycache__/
 *.pyc
 projects.local.json
 tasks.local.json
+.venv-gestures/

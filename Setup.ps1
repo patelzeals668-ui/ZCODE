@@ -1,4 +1,4 @@
-param([switch]$Voice)
+param([switch]$Voice, [switch]$Gestures)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
@@ -13,7 +13,7 @@ $actual = git -C OpenUltron rev-parse HEAD
 Assert-Exit 'OpenUltron revision check'
 if ($actual -ne $expected) { throw "OpenUltron is not at the expected revision. No overlay was installed." }
 
-foreach ($name in @('zcode_desktop.py', 'zcode_edit.py')) {
+foreach ($name in @('zcode_desktop.py', 'zcode_edit.py', 'zcode_gestures.py')) {
     $source = Join-Path $PSScriptRoot "starter\$name"
     $overlay = Join-Path $PSScriptRoot "OpenUltron\src\ultron\$name"
     $tracked = git -C OpenUltron ls-files -- "src/ultron/$name"
@@ -47,5 +47,24 @@ foreach ($name in @('projects','tasks')) {
 if ($Voice) {
     & $python -m pip install -r requirements-voice.txt
     Assert-Exit 'Optional voice dependencies'
+}
+if ($Gestures) {
+    git submodule update --init -- HandGestureSoftware
+    Assert-Exit 'HandGestureSoftware download'
+    $gesturesRevision = git -C HandGestureSoftware rev-parse HEAD
+    Assert-Exit 'HandGestureSoftware revision check'
+    if ($gesturesRevision -ne '03f010ca01e70ac0e4eb7a25caf02dba4c46742e') {
+        throw 'HandGestureSoftware is not at the pinned revision. No dependencies were installed.'
+    }
+    if (-not (Test-Path -LiteralPath '.venv-gestures\Scripts\python.exe')) {
+        & $python -m venv .venv-gestures
+        Assert-Exit 'Gesture virtual environment creation'
+    }
+    $gesturePython = Join-Path $PSScriptRoot '.venv-gestures\Scripts\python.exe'
+    & $gesturePython -m pip install -r '.\HandGestureSoftware\requirements.txt'
+    Assert-Exit 'HandGestureSoftware dependencies'
+    & $gesturePython '.\HandGestureSoftware\scripts\download_model.py'
+    Assert-Exit 'Hand model download and checksum verification'
+    Write-Host 'Hand Control ready. Camera stays off until you open the tool and press Start.'
 }
 Write-Host 'Setup complete. Run Set-NvidiaKey.ps1, then open Start ZCODE.cmd.'

@@ -40,6 +40,19 @@ Try **Today** to hear the local briefing. **Open IRS** and **Open zAutomation** 
 - Optional sign-in startup: run `.\Set-Startup.ps1 -Action Enable`. It adds one shortcut for the current Windows account. Disable with `.\Set-Startup.ps1 -Action Disable`. Setup never enables startup on its own.
 - No 30-agent runner or cloud worker is installed. The laptop must be awake for its local workspace to run.
 
+## Optional: camera hand gestures
+
+This reuses [HandGestureSoftware](https://github.com/Agni-glitch/HandGestureSoftware) as a second pinned submodule, not a new hand-tracking implementation. Install it only if you want it:
+
+```powershell
+.\Setup.ps1 -Gestures
+& '.\Start ZCODE.cmd'
+```
+
+Click **Hand Control…** in ZCODE or say **Open Hand Control**. Approve opening its companion window, then press **Start** there. On first launch it is in **Practice mode**, so it will show recognized gestures without moving the mouse. Once you see your hand being recognized, turn Practice mode off. Point with your index finger to enter air-mouse mode, then pinch thumb to index to click. Use **Stop** in the Hand Gesture Control window to turn the camera off, or **Ctrl+Alt+G** to pause. Start with Windows is not enabled by this integration. Existing gesture settings are not overwritten.
+
+Tracking runs locally on the CPU. Webcam frames are not sent to NVIDIA. The gesture helper has a separate Python environment so its OpenCV/MediaPipe packages do not interfere with ZCODE voice. Setup runs the upstream download script, which validates the MediaPipe model checksum. The helper and its MIT license are in `HandGestureSoftware`; its third-party notices remain intact. On a laptop, start with one hand and good lighting, and close other camera apps before testing.
+
 ## Update or test
 
 ```powershell

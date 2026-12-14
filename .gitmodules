@@ -1,3 +1,6 @@
 [submodule "OpenUltron"]
     path = OpenUltron
     url = https://github.com/codeWithNitish01/OpenUltron.git
+[submodule "HandGestureSoftware"]
+    path = HandGestureSoftware
+    url = https://github.com/Agni-glitch/HandGestureSoftware.git
