@@ -1,4 +1,4 @@
-param([switch]$Voice, [switch]$Gestures, [switch]$HRBridge)
+param([switch]$Voice, [switch]$Gestures)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
@@ -13,7 +13,7 @@ $actual = git -C OpenUltron rev-parse HEAD
 Assert-Exit 'OpenUltron revision check'
 if ($actual -ne $expected) { throw "OpenUltron is not at the expected revision. No overlay was installed." }
 
-foreach ($name in @('zcode_desktop.py', 'zcode_edit.py', 'zcode_gestures.py', 'zcode_hr.py', 'zcode_hr_ui.py', 'zcode_hr_api.py')) {
+foreach ($name in @('zcode_desktop.py', 'zcode_edit.py', 'zcode_gestures.py')) {
     $source = Join-Path $PSScriptRoot "starter\$name"
     $overlay = Join-Path $PSScriptRoot "OpenUltron\src\ultron\$name"
     $tracked = git -C OpenUltron ls-files -- "src/ultron/$name"
@@ -68,8 +68,3 @@ if ($Gestures) {
     Write-Host 'Hand Control ready. Camera stays off until you open the tool and press Start.'
 }
 Write-Host 'Setup complete. Run Set-NvidiaKey.ps1, then open Start ZCODE.cmd.'
-
-if ($HRBridge) {
-    & $python -m pip install -r requirements-hr-bridge.txt
-    Assert-Exit 'Optional local HR bridge dependencies'
-}
